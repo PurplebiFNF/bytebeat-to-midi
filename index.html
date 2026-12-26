@@ -13,6 +13,7 @@
   .row { display: flex; gap: 15px; }
   .row > div { flex: 1; }
   .stats { background: #1a1a1a; padding: 12px; border-radius: 4px; margin-top: 15px; font-size: 14px; color: #8ab4f8; font-family: monospace; }
+  #downloadLink { display: block; padding: 10px; margin-top: 12px; border-radius: 4px; background: #198754; color: #fff; font-weight: bold; text-align: center; text-decoration: none; }
 </style>
 </head>
 <body>
@@ -46,7 +47,8 @@
 
   <div class="stats" id="stats">Calculated: 2.00s @ 120.00 BPM</div>
 
-  <button id="generateBtn">Generate & Download .MID</button>
+  <button id="generateBtn">Generate .MID</button>
+  <a id="downloadLink" hidden>Save MIDI file</a>
 
 <script>
 const hzInput = document.getElementById('hz');
@@ -82,6 +84,8 @@ function toBytes(num, byteCount) {
   }
   return bytes;
 }
+
+let midiUrl = null;
 
 document.getElementById('generateBtn').addEventListener('click', () => {
   const formulaStr = document.getElementById('formula').value;
@@ -131,13 +135,13 @@ document.getElementById('generateBtn').addEventListener('click', () => {
 
   const midiData = new Uint8Array([...headerChunk, ...trackChunk]);
   const blob = new Blob([midiData], { type: 'application/octet-stream' });
-  const url = URL.createObjectURL(blob);
+  if (midiUrl) URL.revokeObjectURL(midiUrl);
+  midiUrl = URL.createObjectURL(blob);
 
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `bytebeat_${hz}hz_${totalSamples}ticks.mid`;
-  a.click();
-  URL.revokeObjectURL(url);
+  const downloadLink = document.getElementById('downloadLink');
+  downloadLink.href = midiUrl;
+  downloadLink.download = `bytebeat_${hz}hz_${totalSamples}ticks.mid`;
+  downloadLink.hidden = false;
 });
 </script>
 </body>
