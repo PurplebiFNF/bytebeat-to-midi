@@ -85,7 +85,15 @@ function toBytes(num, byteCount) {
   return bytes;
 }
 
-let midiUrl = null;
+function toBase64(bytes) {
+  let encoded = '';
+  const chunkSize = 0x6000;
+  for (let offset = 0; offset < bytes.length; offset += chunkSize) {
+    const chunk = bytes.subarray(offset, Math.min(offset + chunkSize, bytes.length));
+    encoded += btoa(String.fromCharCode(...chunk));
+  }
+  return encoded;
+}
 
 document.getElementById('generateBtn').addEventListener('click', () => {
   const formulaStr = document.getElementById('formula').value;
@@ -134,12 +142,8 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   ];
 
   const midiData = new Uint8Array([...headerChunk, ...trackChunk]);
-  const blob = new Blob([midiData], { type: 'application/octet-stream' });
-  if (midiUrl) URL.revokeObjectURL(midiUrl);
-  midiUrl = URL.createObjectURL(blob);
-
   const downloadLink = document.getElementById('downloadLink');
-  downloadLink.href = midiUrl;
+  downloadLink.href = `data:application/octet-stream;base64,${toBase64(midiData)}`;
   downloadLink.download = `bytebeat_${hz}hz_${totalSamples}ticks.mid`;
   downloadLink.hidden = false;
 });
