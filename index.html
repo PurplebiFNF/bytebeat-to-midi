@@ -130,7 +130,7 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   ];
 
   const midiData = new Uint8Array([...headerChunk, ...trackChunk]);
-  const blob = new Blob([midiData], { type: 'audio/midi' });
+  const blob = new Blob([midiData], { type: 'application/octet-stream' });
   const url = URL.createObjectURL(blob);
 
   const a = document.createElement('a');
