@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>Bytebeat to 1-Tick Velocity MIDI (Any Hz, Duration in Ticks)</title>
+<style>
+  body { font-family: system-ui, sans-serif; background: #121212; color: #eee; max-width: 600px; margin: 40px auto; padding: 20px; }
+  label { display: block; margin-top: 15px; font-weight: bold; }
+  input, button { width: 100%; padding: 10px; margin-top: 5px; box-sizing: border-box; font-size: 16px; border-radius: 4px; border: 1px solid #333; background: #222; color: #fff; }
+  input[type="text"] { font-family: monospace; }
+  button { background: #007bff; border: none; font-weight: bold; cursor: pointer; margin-top: 25px; }
+  button:hover { background: #0056b3; }
+  .row { display: flex; gap: 15px; }
+  .row > div { flex: 1; }
+  .stats { background: #1a1a1a; padding: 12px; border-radius: 4px; margin-top: 15px; font-size: 14px; color: #8ab4f8; font-family: monospace; }
+</style>
+</head>
+<body>
+
+  <h2>Bytebeat to 1-Tick Velocity MIDI</h2>
+
+  <label for="formula">Bytebeat Formula (JavaScript using <code>t</code>):</label>
+  <input type="text" id="formula" value="(t * ((t >> 12 | t >> 8) & 63 & t >> 4))">
+
+  <div class="row">
+    <div>
+      <label for="hz">Sample Rate (Hz):</label>
+      <input type="number" id="hz" value="8000" min="1" max="96000">
+    </div>
+    <div>
+      <label for="ticks">Duration (Ticks / Samples):</label>
+      <input type="number" id="ticks" value="16000" min="1" max="2000000">
+    </div>
+  </div>
+
+  <div class="row">
+    <div>
+      <label for="note">MIDI Note Number (0-127):</label>
+      <input type="number" id="note" value="60" min="0" max="127">
+    </div>
+    <div>
+      <label for="ppq">PPQ Resolution:</label>
+      <input type="number" id="ppq" value="4000" min="96" max="32767">
+    </div>
+  </div>
+
+  <div class="stats" id="stats">Calculated: 2.00s @ 120.00 BPM</div>
+
+  <button id="generateBtn">Generate & Download .MID</button>
+
+<script>
+const hzInput = document.getElementById('hz');
+const ticksInput = document.getElementById('ticks');
+const ppqInput = document.getElementById('ppq');
+const statsDiv = document.getElementById('stats');
+
+function updateStats() {
+  const hz = parseFloat(hzInput.value) || 8000;
+  const ticks = parseInt(ticksInput.value, 10) || 1;
+  const ppq = parseInt(ppqInput.value, 10) || 4000;
+  
+  const seconds = ticks / hz;
+  const bpm = (hz * 60) / ppq;
+  statsDiv.textContent = `Calculated: ${seconds.toFixed(2)}s @ ${bpm.toFixed(2)} BPM`;
+}
+
+[hzInput, ticksInput, ppqInput].forEach(el => el.addEventListener('input', updateStats));
+updateStats();
+
+function toVLQ(num) {
+  let bytes = [num & 0x7F];
+  while (num >>= 7) {
+    bytes.push((num & 0x7F) | 0x80);
+  }
+  return bytes.reverse();
+}
+
+function toBytes(num, byteCount) {
+  let bytes = [];
+  for (let i = byteCount - 1; i >= 0; i--) {
+    bytes.push((num >> (8 * i)) & 0xFF);
+  }
+  return bytes;
+}
+
+document.getElementById('generateBtn').addEventListener('click', () => {
+  const formulaStr = document.getElementById('formula').value;
+  const hz = parseFloat(hzInput.value);
+  const totalSamples = parseInt(ticksInput.value, 10);
+  const midiNote = parseInt(document.getElementById('note').value, 10) & 0x7F;
+  const ppq = parseInt(ppqInput.value, 10);
+
+  let bytebeatFn;
+  try {
+    bytebeatFn = new Function('t', `return (${formulaStr});`);
+    bytebeatFn(0);
+  } catch (err) {
+    alert("Invalid formula: " + err.message);
+    return;
+  }
+
+  let trackEvents = [];
+
+  // Exact microseconds per quarter note so 1 tick == 1/Hz seconds
+  const microsecondsPerBeat = Math.min(0xFFFFFF, Math.max(1, Math.round((1000000 * ppq) / hz)));
+  trackEvents.push(0x00, 0xFF, 0x51, 0x03, ...toBytes(microsecondsPerBeat, 3));
+
+  for (let t = 0; t < totalSamples; t++) {
+    let rawVal = (bytebeatFn(t) | 0) & 0xFF;
+    let velocity = Math.max(1, Math.round((rawVal / 255) * 127));
+
+    trackEvents.push(0x00, 0x90, midiNote, velocity);
+    trackEvents.push(...toVLQ(1), 0x80, midiNote, 0x00);
+  }
+
+  trackEvents.push(0x00, 0xFF, 0x2F, 0x00);
+
+  const headerChunk = [
+    0x4D, 0x54, 0x68, 0x64,
+    0x00, 0x00, 0x00, 0x06,
+    0x00, 0x00,
+    0x00, 0x01,
+    ...toBytes(ppq, 2)
+  ];
+
+  const trackChunk = [
+    0x4D, 0x54, 0x72, 0x6B,
+    ...toBytes(trackEvents.length, 4),
+    ...trackEvents
+  ];
+
+  const midiData = new Uint8Array([...headerChunk, ...trackChunk]);
+  const blob = new Blob([midiData], { type: 'audio/midi' });
+  const url = URL.createObjectURL(blob);
+
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `bytebeat_${hz}hz_${totalSamples}ticks.mid`;
+  a.click();
+  URL.revokeObjectURL(url);
+});
+</script>
+</body>
+</html>
