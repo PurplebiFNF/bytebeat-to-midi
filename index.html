@@ -30,7 +30,7 @@
     </div>
     <div>
       <label for="ticks">Duration (Ticks / Samples):</label>
-      <input type="number" id="ticks" value="16000" min="1" max="2000000">
+      <input type="number" id="ticks" value="16000" min="1" max="100000">
     </div>
   </div>
 
@@ -69,14 +69,6 @@ function updateStats() {
 [hzInput, ticksInput, ppqInput].forEach(el => el.addEventListener('input', updateStats));
 updateStats();
 
-function toVLQ(num) {
-  let bytes = [num & 0x7F];
-  while (num >>= 7) {
-    bytes.push((num & 0x7F) | 0x80);
-  }
-  return bytes.reverse();
-}
-
 function toBytes(num, byteCount) {
   let bytes = [];
   for (let i = byteCount - 1; i >= 0; i--) {
@@ -102,6 +94,11 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   const midiNote = parseInt(document.getElementById('note').value, 10) & 0x7F;
   const ppq = parseInt(ppqInput.value, 10);
 
+  if (!Number.isInteger(totalSamples) || totalSamples < 1 || totalSamples > 100000) {
+    alert('Duration must be between 1 and 100,000 ticks.');
+    return;
+  }
+
   let bytebeatFn;
   try {
     bytebeatFn = new Function('t', `return (${formulaStr});`);
@@ -111,21 +108,28 @@ document.getElementById('generateBtn').addEventListener('click', () => {
     return;
   }
 
-  let trackEvents = [];
-
   // Exact microseconds per quarter note so 1 tick == 1/Hz seconds
   const microsecondsPerBeat = Math.min(0xFFFFFF, Math.max(1, Math.round((1000000 * ppq) / hz)));
-  trackEvents.push(0x00, 0xFF, 0x51, 0x03, ...toBytes(microsecondsPerBeat, 3));
+  const trackEvents = new Uint8Array(10 + totalSamples * 8);
+  let eventOffset = 0;
+  trackEvents.set([0x00, 0xFF, 0x51, 0x03, ...toBytes(microsecondsPerBeat, 3)], eventOffset);
+  eventOffset += 6;
 
   for (let t = 0; t < totalSamples; t++) {
     let rawVal = (bytebeatFn(t) | 0) & 0xFF;
     let velocity = Math.max(1, Math.round((rawVal / 255) * 127));
 
-    trackEvents.push(0x00, 0x90, midiNote, velocity);
-    trackEvents.push(...toVLQ(1), 0x80, midiNote, 0x00);
+    trackEvents[eventOffset++] = 0x00;
+    trackEvents[eventOffset++] = 0x90;
+    trackEvents[eventOffset++] = midiNote;
+    trackEvents[eventOffset++] = velocity;
+    trackEvents[eventOffset++] = 0x01;
+    trackEvents[eventOffset++] = 0x80;
+    trackEvents[eventOffset++] = midiNote;
+    trackEvents[eventOffset++] = 0x00;
   }
 
-  trackEvents.push(0x00, 0xFF, 0x2F, 0x00);
+  trackEvents.set([0x00, 0xFF, 0x2F, 0x00], eventOffset);
 
   const headerChunk = [
     0x4D, 0x54, 0x68, 0x64,
@@ -135,13 +139,15 @@ document.getElementById('generateBtn').addEventListener('click', () => {
     ...toBytes(ppq, 2)
   ];
 
-  const trackChunk = [
+  const trackChunkHeader = [
     0x4D, 0x54, 0x72, 0x6B,
     ...toBytes(trackEvents.length, 4),
-    ...trackEvents
   ];
 
-  const midiData = new Uint8Array([...headerChunk, ...trackChunk]);
+  const midiData = new Uint8Array(headerChunk.length + trackChunkHeader.length + trackEvents.length);
+  midiData.set(headerChunk, 0);
+  midiData.set(trackChunkHeader, headerChunk.length);
+  midiData.set(trackEvents, headerChunk.length + trackChunkHeader.length);
   const downloadLink = document.getElementById('downloadLink');
   downloadLink.href = `data:application/octet-stream;base64,${toBase64(midiData)}`;
   downloadLink.download = `bytebeat_${hz}hz_${totalSamples}ticks.mid`;
