@@ -28,8 +28,9 @@ JavaScript function expressions and definitions remain supported as bytebeat
 code; there is no separate funcbeat input mode.
 
 Choose mono or stereo output separately. Stereo code can return an object with
-`left` and `right` properties, define functions named `left` and `right`, or
-declare matching signal variables. The aliases `l`/`r` and
+`left` and `right` properties, return a two-element array such as `[left, right]`,
+define functions named `left` and `right`, or declare matching signal variables.
+The aliases `l`/`r` and
 `channelLeft`/`channelRight` are also recognized. Stereo output pans the left
 signal left and the right signal right. Mono output leaves both centered and
 sets each channel to 50% MIDI volume. If the code provides only one signal,

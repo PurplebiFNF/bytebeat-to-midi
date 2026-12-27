@@ -235,7 +235,11 @@ function compileBytebeat(source) {
 }
 
 function getStereoValues(value) {
-  if (!value || typeof value !== 'object') return null;
+  if (!value) return null;
+  if (Array.isArray(value) && value.length === 2) {
+    return { left: value[0], right: value[1] };
+  }
+  if (typeof value !== 'object') return null;
   const channelAliases = {
     left: ['left', 'l', 'channelLeft'],
     right: ['right', 'r', 'channelRight']
