@@ -97,8 +97,8 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   const conversionMode = document.getElementById('conversionMode').value;
   const ppq = parseInt(ppqInput.value, 10);
 
-  if (!Number.isInteger(totalSamples) || totalSamples < 1 || totalSamples > 100000) {
-    alert('Duration must be between 1 and 100,000 ticks.');
+  if (!Number.isInteger(totalSamples) || totalSamples < 1 || totalSamples > Infinity) {
+    alert('Duration must be between 1 and Infinity ticks.');
     return;
   }
 
