@@ -20,7 +20,7 @@
 
   <h2>Bytebeat to MIDI</h2>
 
-  <label for="formula">Bytebeat Formula (JavaScript using <code>t</code>):</label>
+  <label for="formula">Bytebeat Code (<code>t</code>, JavaScript or C-style):</label>
   <input type="text" id="formula" value="(t*((t>>12|t>>8)&63&t>>4))">
 
   <div class="row">
@@ -79,6 +79,71 @@ function updateStats() {
 [hzInput, ticksInput, ppqInput].forEach(el => el.addEventListener('input', updateStats));
 updateStats();
 
+const mathNames = [
+  'abs', 'acos', 'acosh', 'asin', 'asinh', 'atan', 'atan2', 'atanh',
+  'cbrt', 'ceil', 'clz32', 'cos', 'cosh', 'exp', 'expm1', 'floor',
+  'fround', 'hypot', 'imul', 'log', 'log10', 'log1p', 'log2', 'max',
+  'min', 'pow', 'round', 'sign', 'sin', 'sinh', 'sqrt', 'tan', 'tanh',
+  'trunc', 'random'
+];
+const mathConstants = [
+  'E', 'LN10', 'LN2', 'LOG10E', 'LOG2E', 'PI', 'SQRT1_2', 'SQRT2'
+];
+const mathScope = { Math };
+mathNames.forEach(name => { mathScope[name] = Math[name]; });
+mathScope.int = Math.trunc;
+mathConstants.forEach(name => { mathScope[name] = Math[name]; });
+mathScope.TAU = Math.PI * 2;
+mathScope.M_PI = Math.PI;
+mathScope.M_E = Math.E;
+
+function compileBytebeat(source) {
+  let code = source
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/^\s*#include\s*[<"][^>"]*[>"]\s*$/gm, '');
+
+  const macros = [];
+  code = code.replace(/^\s*#define\s+([A-Za-z_]\w*)\s+(.+?)\s*$/gm, (_, name, value) => {
+    macros.push([name, value]);
+    return '';
+  });
+  macros.forEach(([name, value]) => {
+    code = code.replace(new RegExp(`\\b${name}\\b`, 'g'), `(${value})`);
+  });
+  code = code.replace(/\/\/.*$/gm, '');
+
+  const cType = '(?:(?:unsigned|signed|const|volatile|static|register|extern)\\s+)*(?:void|char|short|int|long(?:\\s+long)?|float|double|_Bool|bool|u?int(?:8|16|32|64)_t|size_t)';
+  const typePattern = new RegExp(`\\b${cType}\\s+([A-Za-z_$]\\w*)\\s*\\(`, 'g');
+  code = code.replace(typePattern, 'function $1(');
+  code = code.replace(new RegExp(`\\(\\s*${cType}\\s*\\)`, 'g'), '');
+  code = code.replace(new RegExp(`\\b${cType}\\s+(?=[A-Za-z_$])`, 'g'), '');
+  code = code.replace(/\b(0[xX][\da-fA-F]+|0[bB][01]+)[uUlL]+\b/g, '$1');
+  code = code.replace(/\b(\d+(?:\.\d*)?|\.\d+)[uUlL]+\b/g, '$1');
+  code = code.replace(/\b(\d+(?:\.\d*)?|\.\d+)f\b/gi, '$1');
+
+  const functions = [...code.matchAll(/\bfunction\s+([A-Za-z_$]\w*)\s*\(/g)];
+  const entrypoint = functions.find(([, name]) => name === 'main' || name === 'bytebeat')
+    || (functions.length === 1 ? functions[0] : null);
+  const expression = code.trim().replace(/;\s*$/, '');
+  let body;
+  if (entrypoint) {
+    body = `${code}\nreturn ${entrypoint[1]}(t);`;
+  } else if (/^\s*(?:function\s*\(|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)/.test(expression)) {
+    body = `return (${expression})(t);`;
+  } else if (/^\s*\{/.test(expression)) {
+    body = `return (() => ${expression})();`;
+  } else if (/^\s*return\b|^\s*(?:let|const|var|if|for|while|switch|throw|function)\b/.test(code) || code.includes(';')) {
+    body = code;
+  } else {
+    body = `return (${expression});`;
+  }
+
+  const names = Object.keys(mathScope);
+  const values = names.map(name => mathScope[name]);
+  const evaluator = new Function('t', ...names, body);
+  return t => evaluator(t, ...values);
+}
+
 function toBytes(num, byteCount) {
   let bytes = [];
   for (let i = byteCount - 1; i >= 0; i--) {
@@ -104,10 +169,11 @@ document.getElementById('generateBtn').addEventListener('click', () => {
 
   let bytebeatFn;
   try {
-    bytebeatFn = new Function('t', `return (${formulaStr});`);
+    const compiled = compileBytebeat(formulaStr);
+    bytebeatFn = t => compiled(t);
     bytebeatFn(0);
   } catch (err) {
-    alert("Invalid formula: " + err.message);
+    alert("Invalid bytebeat code: " + err.message);
     return;
   }
 
