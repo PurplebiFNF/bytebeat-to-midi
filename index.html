@@ -48,7 +48,13 @@
   <div class="stats" id="stats">Calculated: 2.00s @ 120.00 BPM</div>
 
   <button id="generateBtn">Generate .MID</button>
-  <a id="downloadLink" hidden>Save MIDI file</a>
+  <label for="downloadEndpoint">HTTP Download Server URL (Cloudflare Worker):</label>
+  <input type="url" id="downloadEndpoint" placeholder="https://your-worker.workers.dev">
+  <form id="downloadForm" method="post" enctype="text/plain">
+    <input type="hidden" name="base64" id="downloadPayload">
+    <input type="hidden" name="filename" id="downloadFilename">
+    <button type="submit" id="downloadBtn" hidden>Save MIDI file</button>
+  </form>
 
 <script>
 const hzInput = document.getElementById('hz');
@@ -86,6 +92,27 @@ function toBase64(bytes) {
   }
   return encoded;
 }
+
+const downloadForm = document.getElementById('downloadForm');
+downloadForm.addEventListener('submit', event => {
+  const endpoint = document.getElementById('downloadEndpoint').value.trim();
+  let endpointUrl;
+  try {
+    endpointUrl = new URL(endpoint);
+  } catch {
+    alert('Enter the HTTPS URL of the deployed download server.');
+    event.preventDefault();
+    return;
+  }
+
+  if (endpointUrl.protocol !== 'https:') {
+    alert('The download server URL must use HTTPS.');
+    event.preventDefault();
+    return;
+  }
+
+  downloadForm.action = endpointUrl.href;
+});
 
 document.getElementById('generateBtn').addEventListener('click', () => {
   const formulaStr = document.getElementById('formula').value;
@@ -148,10 +175,9 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   midiData.set(headerChunk, 0);
   midiData.set(trackChunkHeader, headerChunk.length);
   midiData.set(trackEvents, headerChunk.length + trackChunkHeader.length);
-  const downloadLink = document.getElementById('downloadLink');
-  downloadLink.href = `data:audio/midi;base64,${toBase64(midiData)}`;
-  downloadLink.download = `bytebeat_${hz}hz_${totalSamples}ticks.mid`;
-  downloadLink.hidden = false;
+  document.getElementById('downloadPayload').value = toBase64(midiData);
+  document.getElementById('downloadFilename').value = `bytebeat_${hz}hz_${totalSamples}ticks.mid`;
+  document.getElementById('downloadBtn').hidden = false;
 });
 </script>
 </body>
