@@ -20,6 +20,10 @@
 
   <h2>Bytebeat to MIDI</h2>
 
+  <label for="dollchanLink">Import Dollchan Link:</label>
+  <input type="text" id="dollchanLink" placeholder="https://dollchan.net/bytebeat/#4...">
+  <button id="importBtn" type="button">Import Link</button>
+
   <label for="formula">Bytebeat Code (<code>t</code>, JavaScript or C-style):</label>
   <input type="text" id="formula" value="(t*((t>>12|t>>8)&63&t>>4))">
 
@@ -65,6 +69,50 @@ const hzInput = document.getElementById('hz');
 const ticksInput = document.getElementById('ticks');
 const ppqInput = document.getElementById('ppq');
 const statsDiv = document.getElementById('stats');
+const formulaInput = document.getElementById('formula');
+
+document.getElementById('importBtn').addEventListener('click', async () => {
+  try {
+    const url = new URL(document.getElementById('dollchanLink').value.trim());
+    if (!['dollchan.net', 'www.dollchan.net'].includes(url.hostname)
+        || !/^\/bytebeat\/?$/.test(url.pathname)) {
+      throw new Error('Enter a Dollchan Bytebeat link.');
+    }
+
+    const hash = decodeURIComponent(url.hash.slice(1));
+    if (!hash.startsWith('4')) {
+      throw new Error('This Dollchan link format is not supported.');
+    }
+
+    const encodedData = hash.slice(1).replace(/-/g, '+').replace(/_/g, '/');
+    const binaryData = atob(encodedData.padEnd(Math.ceil(encodedData.length / 4) * 4, '='));
+    const data = Uint8Array.from(binaryData, char => char.charCodeAt(0));
+    if (data.length <= 5) {
+      throw new Error('The Dollchan link does not contain bytebeat code.');
+    }
+
+    const sampleRate = new DataView(data.buffer).getFloat32(1, true);
+    if (!Number.isFinite(sampleRate) || sampleRate <= 0) {
+      throw new Error('The Dollchan link has an invalid sample rate.');
+    }
+    if (typeof DecompressionStream === 'undefined') {
+      throw new Error('This browser does not support importing compressed Dollchan links.');
+    }
+
+    const compressedCode = new Blob([data.subarray(5)]).stream()
+      .pipeThrough(new DecompressionStream('deflate-raw'));
+    const code = await new Response(compressedCode).text();
+    if (!code.trim()) {
+      throw new Error('The Dollchan link does not contain bytebeat code.');
+    }
+
+    formulaInput.value = code;
+    hzInput.value = sampleRate;
+    updateStats();
+  } catch (err) {
+    alert('Unable to import Dollchan link: ' + err.message);
+  }
+});
 
 function updateStats() {
   const hz = parseFloat(hzInput.value) || 8000;

@@ -4,6 +4,9 @@ Convert a bytebeat expression or short program into a MIDI file in the browser.
 JavaScript expressions, function bodies, and common C-style bytebeat functions
 are supported. For example:
 
+Paste a Dollchan Bytebeat link into the import field and select **Import Link**
+to load its formula and sample rate.
+
 ```c
 unsigned char bytebeat(unsigned int t) {
   return (t * (t >> 5 | t >> 8)) + abs(t - 128);
