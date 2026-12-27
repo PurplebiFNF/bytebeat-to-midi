@@ -149,7 +149,7 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   midiData.set(trackChunkHeader, headerChunk.length);
   midiData.set(trackEvents, headerChunk.length + trackChunkHeader.length);
   const downloadLink = document.getElementById('downloadLink');
-  downloadLink.href = `data:application/octet-stream;base64,${toBase64(midiData)}`;
+  downloadLink.href = `data:audio/midi;base64,${toBase64(midiData)}`;
   downloadLink.download = `bytebeat_${hz}hz_${totalSamples}ticks.mid`;
   downloadLink.hidden = false;
 });
