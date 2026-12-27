@@ -32,7 +32,6 @@
     <option value="bytebeat">Unsigned bytebeat (0 to 255)</option>
     <option value="signed">Signed bytebeat (-128 to 127)</option>
     <option value="float">Floatbeat (0 to 1)</option>
-    <option value="func">Funcbeat (function of t)</option>
   </select>
 
   <div class="row">
@@ -209,24 +208,17 @@ function compileBytebeat(source) {
   };
   const hasFunctionChannels = functionChannels.left && functionChannels.right;
   const hasVariableChannels = !functions.length && variableChannels.left && variableChannels.right;
-  const variableChannelsCallable = hasVariableChannels
-    && [variableChannels.left, variableChannels.right].every(name =>
-      new RegExp(`\\b(?:let|const|var)\\s+${name}\\s*=\\s*(?:function\\b|(?:\\([^)]*\\)|[A-Za-z_$]\\w*)\\s*=>)`, 'i').test(code)
-    );
   const entrypoint = functions.find(([, name]) => name === 'main' || name === 'bytebeat')
     || (functions.length === 1 ? functions[0] : null);
   const expression = code.trim().replace(/;\s*$/, '');
-  let callable = Boolean(entrypoint || hasFunctionChannels);
   let body;
   if (hasFunctionChannels) {
     body = `${code}\nreturn { left: ${functionChannels.left}(t), right: ${functionChannels.right}(t) };`;
   } else if (hasVariableChannels && !/\breturn\b/.test(code)) {
-    callable = variableChannelsCallable;
     body = `${code}\nreturn { left: typeof ${variableChannels.left} === 'function' ? ${variableChannels.left}(t) : ${variableChannels.left}, right: typeof ${variableChannels.right} === 'function' ? ${variableChannels.right}(t) : ${variableChannels.right} };`;
   } else if (entrypoint) {
     body = `${code}\nreturn ${entrypoint[1]}(t);`;
   } else if (/^\s*(?:function\s*\(|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)/.test(expression)) {
-    callable = true;
     body = `return (${expression})(t);`;
   } else if (/^\s*\{/.test(expression)) {
     body = `return (() => ${expression})();`;
@@ -239,7 +231,7 @@ function compileBytebeat(source) {
   const names = Object.keys(mathScope);
   const values = names.map(name => mathScope[name]);
   const evaluator = new Function('t', ...names, body);
-  return { evaluate: t => evaluator(t, ...values), callable };
+  return t => evaluator(t, ...values);
 }
 
 function getStereoValues(value) {
@@ -260,7 +252,7 @@ function getStereoValues(value) {
 }
 
 function toByte(value, beatType) {
-  if (beatType === 'bytebeat' || beatType === 'func') {
+  if (beatType === 'bytebeat') {
     return (value | 0) & 0xFF;
   }
   if (!Number.isFinite(value)) {
@@ -299,14 +291,9 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   }
 
   let bytebeatFn;
-  let compiled;
   let firstValue;
   try {
-    compiled = compileBytebeat(formulaStr);
-    if (beatType === 'func' && !compiled.callable) {
-      throw new SyntaxError('Funcbeat input must be a function expression or function definition.');
-    }
-    bytebeatFn = compiled.evaluate;
+    bytebeatFn = compileBytebeat(formulaStr);
     firstValue = bytebeatFn(0);
   } catch (err) {
     alert("Invalid bytebeat code: " + err.message);
