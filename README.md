@@ -18,6 +18,25 @@ Math functions such as `abs`, `sqrt`, `sin`, and `pow` are available without a
 `M_PI` and `M_E`. Simple `#include` lines are ignored and object-like
 `#define` constants are expanded.
 
+Choose an input format in the page: unsigned bytebeat values retain their
+existing 8-bit wrapping behavior, signed bytebeat values are clamped to
+`-128..127` and shifted into the MIDI range, and floatbeat values in `0..1`
+are scaled to `0..255` (values outside that range are clamped). Funcbeat
+requires a function expression or definition that accepts `t`; its return
+value uses the existing unsigned bytebeat conversion.
+
+Choose mono or stereo output separately. Stereo code can return an object with
+`left` and `right` properties, define functions named `left` and `right`, or
+declare matching signal variables. The aliases `l`/`r` and
+`channelLeft`/`channelRight` are also recognized. Stereo output pans the left
+signal left and the right signal right. Mono output leaves both centered and
+sets each channel to 50% MIDI volume. If the code provides only one signal,
+it remains a single unpanned output in either mode. For example:
+
+```js
+(t) => ({ left: (t * 3) & 255, right: (t * 5) & 255 })
+```
+
 C support covers common expression and function syntax that can be translated
 to JavaScript; it is not a native C compiler, so C libraries, pointers, and
 other compiler-specific features are not supported. Output is still converted

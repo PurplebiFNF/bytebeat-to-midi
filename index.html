@@ -27,6 +27,14 @@
   <label for="formula">Bytebeat Code (<code>t</code>, JavaScript or C-style):</label>
   <input type="text" id="formula" value="(t*((t>>12|t>>8)&63&t>>4))">
 
+  <label for="beatType">Input Format:</label>
+  <select id="beatType">
+    <option value="bytebeat">Unsigned bytebeat (0 to 255)</option>
+    <option value="signed">Signed bytebeat (-128 to 127)</option>
+    <option value="float">Floatbeat (0 to 1)</option>
+    <option value="func">Funcbeat (function of t)</option>
+  </select>
+
   <div class="row">
     <div>
       <label for="hz">Sample Rate (Hz):</label>
@@ -47,6 +55,12 @@
       </select>
     </div>
   </div>
+
+  <label for="outputMode">Output:</label>
+  <select id="outputMode">
+    <option value="mono">Mono</option>
+    <option value="stereo">Stereo</option>
+  </select>
 
   <div class="row">
     <div>
@@ -170,13 +184,49 @@ function compileBytebeat(source) {
   code = code.replace(/\b(\d+(?:\.\d*)?|\.\d+)f\b/gi, '$1');
 
   const functions = [...code.matchAll(/\bfunction\s+([A-Za-z_$]\w*)\s*\(/g)];
+  const channelAliases = {
+    left: ['left', 'l', 'channelLeft'],
+    right: ['right', 'r', 'channelRight']
+  };
+  const findChannel = names => {
+    const match = functions.find(([, functionName]) =>
+      names.some(name => functionName.toLowerCase() === name.toLowerCase())
+    );
+    return match && match[1];
+  };
+  const functionChannels = {
+    left: findChannel(channelAliases.left),
+    right: findChannel(channelAliases.right)
+  };
+  const findVariable = aliases => {
+    const names = aliases.join('|');
+    const match = code.match(new RegExp(`\\b(?:let|const|var)\\s+(${names})\\b`, 'i'));
+    return match && match[1];
+  };
+  const variableChannels = {
+    left: findVariable(channelAliases.left),
+    right: findVariable(channelAliases.right)
+  };
+  const hasFunctionChannels = functionChannels.left && functionChannels.right;
+  const hasVariableChannels = !functions.length && variableChannels.left && variableChannels.right;
+  const variableChannelsCallable = hasVariableChannels
+    && [variableChannels.left, variableChannels.right].every(name =>
+      new RegExp(`\\b(?:let|const|var)\\s+${name}\\s*=\\s*(?:function\\b|(?:\\([^)]*\\)|[A-Za-z_$]\\w*)\\s*=>)`, 'i').test(code)
+    );
   const entrypoint = functions.find(([, name]) => name === 'main' || name === 'bytebeat')
     || (functions.length === 1 ? functions[0] : null);
   const expression = code.trim().replace(/;\s*$/, '');
+  let callable = Boolean(entrypoint || hasFunctionChannels);
   let body;
-  if (entrypoint) {
+  if (hasFunctionChannels) {
+    body = `${code}\nreturn { left: ${functionChannels.left}(t), right: ${functionChannels.right}(t) };`;
+  } else if (hasVariableChannels && !/\breturn\b/.test(code)) {
+    callable = variableChannelsCallable;
+    body = `${code}\nreturn { left: typeof ${variableChannels.left} === 'function' ? ${variableChannels.left}(t) : ${variableChannels.left}, right: typeof ${variableChannels.right} === 'function' ? ${variableChannels.right}(t) : ${variableChannels.right} };`;
+  } else if (entrypoint) {
     body = `${code}\nreturn ${entrypoint[1]}(t);`;
   } else if (/^\s*(?:function\s*\(|(?:\([^)]*\)|[A-Za-z_$]\w*)\s*=>)/.test(expression)) {
+    callable = true;
     body = `return (${expression})(t);`;
   } else if (/^\s*\{/.test(expression)) {
     body = `return (() => ${expression})();`;
@@ -189,7 +239,38 @@ function compileBytebeat(source) {
   const names = Object.keys(mathScope);
   const values = names.map(name => mathScope[name]);
   const evaluator = new Function('t', ...names, body);
-  return t => evaluator(t, ...values);
+  return { evaluate: t => evaluator(t, ...values), callable };
+}
+
+function getStereoValues(value) {
+  if (!value || typeof value !== 'object') return null;
+  const channelAliases = {
+    left: ['left', 'l', 'channelLeft'],
+    right: ['right', 'r', 'channelRight']
+  };
+  const getChannel = aliases => {
+    const key = Object.keys(value).find(name =>
+      aliases.some(alias => name.toLowerCase() === alias.toLowerCase())
+    );
+    return key === undefined ? undefined : value[key];
+  };
+  const left = getChannel(channelAliases.left);
+  const right = getChannel(channelAliases.right);
+  return left === undefined || right === undefined ? null : { left, right };
+}
+
+function toByte(value, beatType) {
+  if (beatType === 'bytebeat' || beatType === 'func') {
+    return (value | 0) & 0xFF;
+  }
+  if (!Number.isFinite(value)) {
+    throw new RangeError(`${beatType === 'float' ? 'Floatbeat' : 'Signed bytebeat'} output must be finite.`);
+  }
+  if (beatType === 'float') {
+    return Math.round(Math.max(0, Math.min(1, value)) * 255);
+  }
+  const signedValue = Math.max(-128, Math.min(127, Math.trunc(value)));
+  return signedValue + 128;
 }
 
 function toBytes(num, byteCount) {
@@ -208,6 +289,8 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   const totalSamples = parseInt(ticksInput.value, 10);
   const midiNote = parseInt(document.getElementById('note').value, 10) & 0x7F;
   const conversionMode = document.getElementById('conversionMode').value;
+  const beatType = document.getElementById('beatType').value;
+  const outputMode = document.getElementById('outputMode').value;
   const ppq = parseInt(ppqInput.value, 10);
 
   if (!Number.isInteger(totalSamples) || totalSamples < 1 || totalSamples > Infinity) {
@@ -216,10 +299,15 @@ document.getElementById('generateBtn').addEventListener('click', () => {
   }
 
   let bytebeatFn;
+  let compiled;
+  let firstValue;
   try {
-    const compiled = compileBytebeat(formulaStr);
-    bytebeatFn = t => compiled(t);
-    bytebeatFn(0);
+    compiled = compileBytebeat(formulaStr);
+    if (beatType === 'func' && !compiled.callable) {
+      throw new SyntaxError('Funcbeat input must be a function expression or function definition.');
+    }
+    bytebeatFn = compiled.evaluate;
+    firstValue = bytebeatFn(0);
   } catch (err) {
     alert("Invalid bytebeat code: " + err.message);
     return;
@@ -227,31 +315,57 @@ document.getElementById('generateBtn').addEventListener('click', () => {
 
   // Exact microseconds per quarter note so 1 tick == 1/Hz seconds
   const microsecondsPerBeat = Math.min(0xFFFFFF, Math.max(1, Math.round((1000000 * ppq) / hz)));
-  const trackEvents = new Uint8Array(10 + totalSamples * 8);
+  const trackEvents = new Uint8Array(32 + totalSamples * 16);
   let eventOffset = 0;
   trackEvents.set([0x00, 0xFF, 0x51, 0x03, ...toBytes(microsecondsPerBeat, 3)], eventOffset);
   eventOffset += 6;
 
-  for (let t = 0; t < totalSamples; t++) {
-    let rawVal = (bytebeatFn(t) | 0) & 0xFF;
-    const pitch = conversionMode === 'pitch'
-      ? Math.round((rawVal / 255) * 127)
-      : midiNote;
-    const velocity = conversionMode === 'pitch'
-      ? 127
-      : Math.max(1, Math.round((rawVal / 255) * 127));
+  try {
+    const initialValue = firstValue;
+    const hasStereoInput = Boolean(getStereoValues(initialValue));
+    if (hasStereoInput) {
+      for (let channel = 0; channel < 2; channel++) {
+        const midiChannel = 0xB0 | channel;
+        if (outputMode === 'stereo') {
+          const pan = channel === 0 ? 0 : 127;
+          trackEvents.set([0x00, midiChannel, 10, pan, 0x00, midiChannel, 7, 127], eventOffset);
+          eventOffset += 8;
+        } else {
+          trackEvents.set([0x00, midiChannel, 7, 64], eventOffset);
+          eventOffset += 4;
+        }
+      }
+    }
 
-    trackEvents[eventOffset++] = 0x00;
-    trackEvents[eventOffset++] = 0x90;
-    trackEvents[eventOffset++] = pitch;
-    trackEvents[eventOffset++] = velocity;
-    trackEvents[eventOffset++] = 0x01;
-    trackEvents[eventOffset++] = 0x80;
-    trackEvents[eventOffset++] = pitch;
-    trackEvents[eventOffset++] = 0x00;
+    for (let t = 0; t < totalSamples; t++) {
+      const sample = t === 0 ? initialValue : bytebeatFn(t);
+      const stereoValues = getStereoValues(sample);
+      const values = stereoValues ? [stereoValues.left, stereoValues.right] : [sample];
+      for (let channel = 0; channel < values.length; channel++) {
+        const rawVal = toByte(values[channel], beatType);
+        const pitch = conversionMode === 'pitch'
+          ? Math.round((rawVal / 255) * 127)
+          : midiNote;
+        const velocity = conversionMode === 'pitch'
+          ? 127
+          : Math.max(1, Math.round((rawVal / 255) * 127));
+
+        const midiChannel = stereoValues ? channel : 0;
+        const noteOffDelta = channel === values.length - 1 ? 0x01 : 0x00;
+        trackEvents.set([
+          0x00, 0x90 | midiChannel, pitch, velocity,
+          noteOffDelta, 0x80 | midiChannel, pitch, 0x00
+        ], eventOffset);
+        eventOffset += 8;
+      }
+    }
+  } catch (err) {
+    alert("Unable to generate MIDI: " + err.message);
+    return;
   }
 
   trackEvents.set([0x00, 0xFF, 0x2F, 0x00], eventOffset);
+  const usedTrackEvents = trackEvents.subarray(0, eventOffset + 4);
 
   const headerChunk = [
     0x4D, 0x54, 0x68, 0x64,
@@ -263,13 +377,13 @@ document.getElementById('generateBtn').addEventListener('click', () => {
 
   const trackChunkHeader = [
     0x4D, 0x54, 0x72, 0x6B,
-    ...toBytes(trackEvents.length, 4),
+    ...toBytes(usedTrackEvents.length, 4),
   ];
 
-  const midiData = new Uint8Array(headerChunk.length + trackChunkHeader.length + trackEvents.length);
+  const midiData = new Uint8Array(headerChunk.length + trackChunkHeader.length + usedTrackEvents.length);
   midiData.set(headerChunk, 0);
   midiData.set(trackChunkHeader, headerChunk.length);
-  midiData.set(trackEvents, headerChunk.length + trackChunkHeader.length);
+  midiData.set(usedTrackEvents, headerChunk.length + trackChunkHeader.length);
   const blob = new Blob([midiData], { type: 'audio/midi' });
   if (midiUrl) URL.revokeObjectURL(midiUrl);
   midiUrl = URL.createObjectURL(blob);
