@@ -34,7 +34,8 @@ The aliases `l`/`r` and
 `channelLeft`/`channelRight` are also recognized. Stereo output pans the left
 signal left and the right signal right. Mono output leaves both centered and
 sets each channel to 50% MIDI volume. If the code provides only one signal,
-it remains a single unpanned output in either mode. For example:
+it remains a single unpanned output in either mode. Stereo output uses separate
+left and right MIDI tracks; mono mode keeps both tracks centered. For example:
 
 ```js
 (t) => ({ left: (t * 3) & 255, right: (t * 5) & 255 })

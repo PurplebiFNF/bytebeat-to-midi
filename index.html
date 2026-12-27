@@ -307,75 +307,84 @@ document.getElementById('generateBtn').addEventListener('click', () => {
 
   // Exact microseconds per quarter note so 1 tick == 1/Hz seconds
   const microsecondsPerBeat = Math.min(0xFFFFFF, Math.max(1, Math.round((1000000 * ppq) / hz)));
-  const trackEvents = new Uint8Array(32 + totalSamples * 16);
-  let eventOffset = 0;
-  trackEvents.set([0x00, 0xFF, 0x51, 0x03, ...toBytes(microsecondsPerBeat, 3)], eventOffset);
-  eventOffset += 6;
-
+  let trackEventData;
   try {
     const initialValue = firstValue;
     const hasStereoInput = Boolean(getStereoValues(initialValue));
-    if (hasStereoInput) {
-      for (let channel = 0; channel < 2; channel++) {
-        const midiChannel = 0xB0 | channel;
-        if (outputMode === 'stereo') {
-          const pan = channel === 0 ? 0 : 127;
-          trackEvents.set([0x00, midiChannel, 10, pan, 0x00, midiChannel, 7, 127], eventOffset);
-          eventOffset += 8;
-        } else {
-          trackEvents.set([0x00, midiChannel, 7, 64], eventOffset);
-          eventOffset += 4;
-        }
+    const channelCount = hasStereoInput ? 2 : 1;
+    const tracks = Array.from({ length: channelCount }, (_, channel) => {
+      const events = new Uint8Array(18 + totalSamples * 8 + (hasStereoInput ? 16 : 0));
+      let offset = 0;
+      if (channel === 0) {
+        events.set([0x00, 0xFF, 0x51, 0x03, ...toBytes(microsecondsPerBeat, 3)], offset);
+        offset += 6;
       }
-    }
+      if (hasStereoInput) {
+        const trackName = channel === 0 ? 'Left' : 'Right';
+        events.set([
+          0x00, 0xFF, 0x03, trackName.length,
+          ...Array.from(trackName, character => character.charCodeAt(0))
+        ], offset);
+        offset += 4 + trackName.length;
+        const pan = outputMode === 'stereo' ? (channel === 0 ? 0 : 127) : 64;
+        const volume = outputMode === 'stereo' ? 127 : 64;
+        const midiChannel = 0xB0 | channel;
+        events.set([0x00, midiChannel, 10, pan, 0x00, midiChannel, 7, volume], offset);
+        offset += 8;
+      }
 
-    for (let t = 0; t < totalSamples; t++) {
-      const sample = t === 0 ? initialValue : bytebeatFn(t);
-      const stereoValues = getStereoValues(sample);
-      const values = stereoValues ? [stereoValues.left, stereoValues.right] : [sample];
-      for (let channel = 0; channel < values.length; channel++) {
-        const rawVal = toByte(values[channel], beatType);
+      for (let t = 0; t < totalSamples; t++) {
+        const sample = t === 0 ? initialValue : bytebeatFn(t);
+        const stereoValues = getStereoValues(sample);
+        const value = hasStereoInput
+          ? (stereoValues ? [stereoValues.left, stereoValues.right][channel] : 0)
+          : sample;
+        const rawVal = toByte(value, beatType);
         const pitch = conversionMode === 'pitch'
           ? Math.round((rawVal / 255) * 127)
           : midiNote;
         const velocity = conversionMode === 'pitch'
           ? 127
           : Math.max(1, Math.round((rawVal / 255) * 127));
-
-        const midiChannel = stereoValues ? channel : 0;
-        const noteOffDelta = channel === values.length - 1 ? 0x01 : 0x00;
-        trackEvents.set([
+        const midiChannel = channel;
+        events.set([
           0x00, 0x90 | midiChannel, pitch, velocity,
-          noteOffDelta, 0x80 | midiChannel, pitch, 0x00
-        ], eventOffset);
-        eventOffset += 8;
+          0x01, 0x80 | midiChannel, pitch, 0x00
+        ], offset);
+        offset += 8;
       }
-    }
+
+      events.set([0x00, 0xFF, 0x2F, 0x00], offset);
+      return events.subarray(0, offset + 4);
+    });
+    trackEventData = tracks;
   } catch (err) {
     alert("Unable to generate MIDI: " + err.message);
     return;
   }
 
-  trackEvents.set([0x00, 0xFF, 0x2F, 0x00], eventOffset);
-  const usedTrackEvents = trackEvents.subarray(0, eventOffset + 4);
-
   const headerChunk = [
     0x4D, 0x54, 0x68, 0x64,
     0x00, 0x00, 0x00, 0x06,
-    0x00, 0x00,
-    0x00, 0x01,
+    0x00, trackEventData.length === 2 ? 0x01 : 0x00,
+    0x00, trackEventData.length,
     ...toBytes(ppq, 2)
   ];
 
-  const trackChunkHeader = [
+  const trackChunkHeaders = trackEventData.map(events => [
     0x4D, 0x54, 0x72, 0x6B,
-    ...toBytes(usedTrackEvents.length, 4),
-  ];
-
-  const midiData = new Uint8Array(headerChunk.length + trackChunkHeader.length + usedTrackEvents.length);
+    ...toBytes(events.length, 4)
+  ]);
+  const midiData = new Uint8Array(headerChunk.length
+    + trackEventData.reduce((size, events) => size + 8 + events.length, 0));
   midiData.set(headerChunk, 0);
-  midiData.set(trackChunkHeader, headerChunk.length);
-  midiData.set(usedTrackEvents, headerChunk.length + trackChunkHeader.length);
+  let chunkOffset = headerChunk.length;
+  for (let track = 0; track < trackEventData.length; track++) {
+    midiData.set(trackChunkHeaders[track], chunkOffset);
+    chunkOffset += trackChunkHeaders[track].length;
+    midiData.set(trackEventData[track], chunkOffset);
+    chunkOffset += trackEventData[track].length;
+  }
   const blob = new Blob([midiData], { type: 'audio/midi' });
   if (midiUrl) URL.revokeObjectURL(midiUrl);
   midiUrl = URL.createObjectURL(blob);
