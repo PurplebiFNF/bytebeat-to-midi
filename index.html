@@ -255,11 +255,12 @@ function toByte(value, beatType) {
   if (beatType === 'bytebeat') {
     return (value | 0) & 0xFF;
   }
-  if (!Number.isFinite(value)) {
-    throw new RangeError(`${beatType === 'float' ? 'Floatbeat' : 'Signed bytebeat'} output must be finite.`);
-  }
   if (beatType === 'float') {
-    return Math.round(Math.max(0, Math.min(1, value)) * 255);
+    const scaledValue = Math.round(Math.max(0, Math.min(1, value)) * 255);
+    return (scaledValue | 0) & 0xFF;
+  }
+  if (!Number.isFinite(value)) {
+    throw new RangeError('Signed bytebeat output must be finite.');
   }
   const signedValue = Math.max(-128, Math.min(127, Math.trunc(value)));
   return signedValue + 128;

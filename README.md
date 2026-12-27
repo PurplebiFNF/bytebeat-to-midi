@@ -22,8 +22,10 @@ Choose an input format in the page: unsigned bytebeat values retain their
 existing 8-bit wrapping behavior, signed bytebeat values are clamped to
 `-128..127` and shifted into the MIDI range, and floatbeat values in `0..1`
 are scaled to `0..255` (values outside that range are clamped) before MIDI
-conversion. JavaScript function expressions and definitions remain supported
-as bytebeat code; there is no separate funcbeat input mode.
+conversion. NaN floatbeat samples convert to byte value `0`, and infinite
+values clamp to the nearest endpoint instead of stopping MIDI generation.
+JavaScript function expressions and definitions remain supported as bytebeat
+code; there is no separate funcbeat input mode.
 
 Choose mono or stereo output separately. Stereo code can return an object with
 `left` and `right` properties, define functions named `left` and `right`, or
