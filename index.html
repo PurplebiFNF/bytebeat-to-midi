@@ -31,7 +31,7 @@
   <select id="beatType">
     <option value="bytebeat">Unsigned bytebeat (0 to 255)</option>
     <option value="signed">Signed bytebeat (-128 to 127)</option>
-    <option value="float">Floatbeat (0 to 1)</option>
+    <option value="float">Floatbeat (-1 to 1)</option>
   </select>
 
   <div class="row">
@@ -260,7 +260,7 @@ function toByte(value, beatType) {
     return (value | 0) & 0xFF;
   }
   if (beatType === 'float') {
-    const scaledValue = Math.round(Math.max(0, Math.min(1, value)) * 255);
+    const scaledValue = Math.round((Math.max(-1, Math.min(1, value)) + 1) * 127.5);
     return (scaledValue | 0) & 0xFF;
   }
   if (!Number.isFinite(value)) {
