@@ -316,10 +316,8 @@ document.getElementById('generateBtn').addEventListener('click', () => {
     const tracks = Array.from({ length: channelCount }, (_, channel) => {
       const events = new Uint8Array(18 + totalSamples * 8 + (hasStereoInput ? 16 : 0));
       let offset = 0;
-      if (channel === 0) {
-        events.set([0x00, 0xFF, 0x51, 0x03, ...toBytes(microsecondsPerBeat, 3)], offset);
-        offset += 6;
-      }
+      events.set([0x00, 0xFF, 0x51, 0x03, ...toBytes(microsecondsPerBeat, 3)], offset);
+      offset += 6;
       if (hasStereoInput) {
         const trackName = channel === 0 ? 'Left' : 'Right';
         events.set([
