@@ -28,18 +28,18 @@ stopping MIDI generation.
 JavaScript function expressions and definitions remain supported as bytebeat
 code; there is no separate funcbeat input mode.
 
-Choose mono or stereo output separately. Stereo code can return an object with
-`left` and `right` properties, return a two-element array such as `[left, right]`,
-define functions named `left` and `right`, or declare matching signal variables.
-The aliases `l`/`r` and
-`channelLeft`/`channelRight` are also recognized. Stereo output pans the left
-signal left and the right signal right. Mono output leaves both centered and
-sets each channel to 50% MIDI volume. If the code provides only one signal,
-it remains a single unpanned output in either mode. Stereo output uses separate
-left and right MIDI tracks; mono mode keeps both tracks centered. For example:
+Choose mono or stereo output separately. For stereo, return a two-element array:
+the first value is the left track and the second is the right track. For example,
+`[t, t * 1.5]` puts `t` on the left and `t * 1.5` on the right. Returning an
+object with `left` and `right` properties, defining functions named `left` and
+`right`, or declaring matching signal variables is also supported. The aliases
+`l`/`r` and `channelLeft`/`channelRight` are recognized too. Stereo output uses
+separate left and right MIDI tracks, panned left and right. Mono mode keeps both
+tracks centered at 50% MIDI volume. If the code provides only one signal, it
+remains a single unpanned output in either mode. For example:
 
 ```js
-(t) => ({ left: (t * 3) & 255, right: (t * 5) & 255 })
+[t, t * 1.5]
 ```
 
 C support covers common expression and function syntax that can be translated
