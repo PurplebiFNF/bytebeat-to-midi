@@ -64,9 +64,10 @@ signal variables are also recognized. Aliases `l`/`r` and
 `channelLeft`/`channelRight` are supported.
 
 Stereo input generates separate Left and Right MIDI tracks, hard-panned left
-and right. Mono output keeps both tracks centered at 50% MIDI channel volume.
-If the code returns only one signal, it generates a single unpanned track in
-either output mode.
+and right. Both tracks start together and share the same sample timing. Mono
+output keeps both tracks centered at 50% MIDI channel volume. If the code
+returns only one signal, it generates a single unpanned track in either output
+mode.
 
 ## Compatibility
 

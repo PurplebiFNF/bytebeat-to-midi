@@ -333,10 +333,13 @@ document.getElementById('generateBtn').addEventListener('click', () => {
         events.set([0x00, midiChannel, 10, pan, 0x00, midiChannel, 7, volume], offset);
         offset += 8;
       }
+      return { events, offset };
+    });
 
-      for (let t = 0; t < totalSamples; t++) {
-        const sample = t === 0 ? initialValue : bytebeatFn(t);
-        const stereoValues = getStereoValues(sample);
+    for (let t = 0; t < totalSamples; t++) {
+      const sample = t === 0 ? initialValue : bytebeatFn(t);
+      const stereoValues = getStereoValues(sample);
+      for (let channel = 0; channel < channelCount; channel++) {
         const value = hasStereoInput
           ? (stereoValues ? [stereoValues.left, stereoValues.right][channel] : 0)
           : sample;
@@ -347,18 +350,20 @@ document.getElementById('generateBtn').addEventListener('click', () => {
         const velocity = conversionMode === 'pitch'
           ? 127
           : Math.max(1, Math.round((rawVal / 255) * 127));
+        const track = tracks[channel];
         const midiChannel = channel;
-        events.set([
+        track.events.set([
           0x00, 0x90 | midiChannel, pitch, velocity,
           0x01, 0x80 | midiChannel, pitch, 0x00
-        ], offset);
-        offset += 8;
+        ], track.offset);
+        track.offset += 8;
       }
+    }
 
+    trackEventData = tracks.map(({ events, offset }) => {
       events.set([0x00, 0xFF, 0x2F, 0x00], offset);
       return events.subarray(0, offset + 4);
     });
-    trackEventData = tracks;
   } catch (err) {
     alert("Unable to generate MIDI: " + err.message);
     return;
